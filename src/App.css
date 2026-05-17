@@ -81,6 +81,15 @@ select:hover {
   border-color: var(--fg);
 }
 
+button:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+button:disabled:hover {
+  border-color: var(--border);
+}
+
 strong {
   font-weight: 600;
 }
@@ -235,7 +244,8 @@ strong {
   min-height: 160px;
 }
 
-.lsblk label {
+.lsblk label,
+.device-links label {
   display: block;
   font: 16px/1.45 var(--mono);
   margin-bottom: 4px;
@@ -304,9 +314,44 @@ strong {
   color: var(--spec);
 }
 
+.lsblk-partuuid,
+.lsblk-partlabel,
+.lsblk-path,
+.lsblk-symlinks,
+.lsblk-links {
+  color: var(--spec);
+}
+
+.lsblk-size,
+.lsblk-type,
+.lsblk-model,
+.lsblk-serial,
+.lsblk-wwn {
+  color: var(--muted);
+}
+
 .lsblk-mountpoint,
 .lsblk-mountpoints {
   color: var(--num);
+}
+
+.device-links {
+  flex: 0 0 auto;
+  margin-top: 12px;
+}
+
+.device-links textarea {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-sizing: border-box;
+  color: var(--fg);
+  font: 16px/1.45 var(--mono);
+  height: 56px;
+  outline: 0;
+  padding: 8px 12px;
+  resize: vertical;
+  scrollbar-color: var(--muted) transparent;
+  width: 100%;
 }
 
 ul {

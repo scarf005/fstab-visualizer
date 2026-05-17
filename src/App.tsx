@@ -7,6 +7,10 @@ import {
   prettifyFstab,
 } from "./fstab.ts"
 import type { Diagnostic, Field, ParsedLine } from "./fstab.ts"
+import { convertFstabSources, hasConversionTarget } from "./convert.ts"
+import type { ConversionTarget } from "./convert.ts"
+import { parseDeviceLinks } from "./device-links.ts"
+import type { DeviceLink } from "./device-links.ts"
 import { parseLsblk, verifyFstabWithLsblk } from "./lsblk.ts"
 
 type Theme = "black" | "white"
@@ -23,6 +27,7 @@ type HoverHandler = (
   text: string,
   uuid?: string,
   mountpoint?: string,
+  source?: string,
   key?: string,
 ) => (event: MouseEvent) => void
 
@@ -53,11 +58,17 @@ type LsblkRow = {
   fstype: string
   label: string
   uuid: string
+  partlabel: string
+  partuuid: string
+  path: string
+  links: string[]
   lineIndex: number
   fstypeStart: number
   fstypeEnd: number
   uuidStart: number
   uuidEnd: number
+  partuuidStart: number
+  partuuidEnd: number
 }
 
 type SelectionDrag = {
@@ -67,16 +78,22 @@ type SelectionDrag = {
 }
 
 const initial = `# /etc/fstab
-UUID=8f3b1d0c-0c7d-4b0e-9a2a-1d64bdfd6f01 /     ext4  defaults,noatime                0 1
-UUID=fb2d2f54-b8c1-4f2a-baba-d8a4bb3a4fd0 /home ext4  defaults                        0 2
-tmpfs                                     /tmp  tmpfs rw,nosuid,nodev,noexec,relatime 0 0
-server:/export                            /mnt  nfs4  noauto,x-systemd.automount      0 0`
+/dev/disk/by-path/pci-0000:00:04.0-scsi-0:0:0:0-part1 /     ext4  defaults,noatime                0 1
+UUID=fb2d2f54-b8c1-4f2a-baba-d8a4bb3a4fd0                  /home ext4  defaults                        0 2
+tmpfs                                                       /tmp  tmpfs rw,nosuid,nodev,noexec,relatime 0 0
+server:/export                                              /mnt  nfs4  noauto,x-systemd.automount      0 0`
 
 const initialLsblk =
-  `NAME    FSTYPE LABEL UUID                                 MOUNTPOINTS
+  `NAME    FSTYPE LABEL UUID                                 PARTUUID PATH      MOUNTPOINTS
 sda
-├─sda1  ext4   root  8f3b1d0c-0c7d-4b0e-9a2a-1d64bdfd6f01 /
-└─sda2  ext4   home  fb2d2f54-b8c1-4f2a-baba-d8a4bb3a4fd0 /home`
+├─sda1  ext4   root  8f3b1d0c-0c7d-4b0e-9a2a-1d64bdfd6f01 rootpart /dev/sda1 /
+└─sda2  ext4   home  fb2d2f54-b8c1-4f2a-baba-d8a4bb3a4fd0 homepart /dev/sda2 /home`
+
+const initialLinks =
+  `/dev/disk/by-path/pci-0000:00:04.0-scsi-0:0:0:0-part1 -> ../../sda1
+/dev/disk/by-path/pci-0000:00:04.0-scsi-0:0:0:0-part2 -> ../../sda2
+/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive0-part1 -> ../../sda1
+/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive0-part2 -> ../../sda2`
 
 const fieldTitle = (field: Field, column = field.start) =>
   `${fieldLabel(field.name)}: ${explainFieldAt(field, column)}`
@@ -92,10 +109,18 @@ const renderTail = (tail: string) => {
 const fieldUuid = (field: Field): string | undefined =>
   field.name === "spec" && field.text.startsWith("UUID=")
     ? field.text.slice(5)
+    : field.name === "spec" && field.text.startsWith("/dev/disk/by-uuid/")
+    ? field.text.slice(18)
     : undefined
 
 const fieldMountpoint = (field: Field): string | undefined =>
   field.name === "file" && field.text.startsWith("/") ? field.text : undefined
+
+const fieldSource = (field: Field): string | undefined =>
+  field.name === "spec" &&
+    (field.text.startsWith("/dev/") || field.text.includes("="))
+    ? field.text
+    : undefined
 
 const renderOptionFields = (
   lineNumber: number,
@@ -122,7 +147,7 @@ const renderOptionFields = (
         data-key={key}
         data-start={lineOffset + field.start + start}
         data-end={lineOffset + field.start + end}
-        onMouseMove={showHover(text, undefined, undefined, key)}
+        onMouseMove={showHover(text, undefined, undefined, undefined, key)}
       >
         {option}
       </span>,
@@ -138,6 +163,7 @@ const renderField = (
   showHover: HoverHandler,
   activeUuid: string | null,
   activeMountpoint: string | null,
+  activeSource: string | null,
   activeKey: string | null,
   errorKeys: Set<string>,
 ) => {
@@ -155,9 +181,11 @@ const renderField = (
   const text = extra ? `extra: ${field.text}` : fieldTitle(field)
   const uuid = fieldUuid(field)
   const mountpoint = fieldMountpoint(field)
+  const source = fieldSource(field)
   const key = `fstab:${lineNumber}:${field.start}:${field.end}`
   const active = uuid && activeUuid === uuid ||
-      mountpoint && activeMountpoint === mountpoint || activeKey === key
+      mountpoint && activeMountpoint === mountpoint ||
+      source && activeSource === source || activeKey === key
     ? " active"
     : ""
   return (
@@ -169,7 +197,7 @@ const renderField = (
       data-key={key}
       data-start={lineOffset + field.start}
       data-end={lineOffset + field.end}
-      onMouseMove={showHover(text, uuid, mountpoint, key)}
+      onMouseMove={showHover(text, uuid, mountpoint, source, key)}
     >
       {field.text}
     </span>
@@ -182,6 +210,7 @@ const renderFields = (
   showHover: HoverHandler,
   activeUuid: string | null,
   activeMountpoint: string | null,
+  activeSource: string | null,
   activeKey: string | null,
   errorKeys: Set<string>,
 ) => {
@@ -203,6 +232,7 @@ const renderFields = (
         showHover,
         activeUuid,
         activeMountpoint,
+        activeSource,
         activeKey,
         errorKeys,
       ),
@@ -315,34 +345,100 @@ const lsblkCell = (line: string, columns: LsblkColumn[], name: string) => {
   }
 }
 
+const splitLinks = (value: string): string[] =>
+  value.split(/\s+/).filter(Boolean).map((item) =>
+    item.startsWith("/dev/") ? item : `/dev/${item}`
+  )
+
 const lsblkRows = (text: string, columns: LsblkColumn[]): LsblkRow[] =>
   text.split("\n").slice(1).map((line, index) => {
     const fstype = lsblkCell(line, columns, "FSTYPE")
     const uuid = lsblkCell(line, columns, "UUID")
+    const partuuid = lsblkCell(line, columns, "PARTUUID")
+    const name = cleanDeviceName(lsblkCell(line, columns, "NAME").text)
     return {
-      name: cleanDeviceName(lsblkCell(line, columns, "NAME").text),
+      name,
       fstype: fstype.text,
       label: lsblkCell(line, columns, "LABEL").text,
       uuid: uuid.text,
+      partlabel: lsblkCell(line, columns, "PARTLABEL").text,
+      partuuid: partuuid.text,
+      path: lsblkCell(line, columns, "PATH").text ||
+        (name ? `/dev/${name}` : ""),
+      links: splitLinks(
+        lsblkCell(line, columns, "SYMLINKS").text ||
+          lsblkCell(line, columns, "LINKS").text,
+      ),
       lineIndex: index + 1,
       fstypeStart: fstype.start,
       fstypeEnd: fstype.end,
       uuidStart: uuid.start,
       uuidEnd: uuid.end,
+      partuuidStart: partuuid.start,
+      partuuidEnd: partuuid.end,
     }
   }).filter((row) => row.name)
 
 const cleanDeviceName = (value: string) =>
   value.trim().replace(/^[^A-Za-z0-9/]+/, "")
 
-const sourceRow = (spec: string, rows: LsblkRow[]): LsblkRow | undefined =>
-  spec.startsWith("UUID=")
-    ? rows.find((row) => row.uuid === spec.slice(5))
-    : spec.startsWith("LABEL=")
-    ? rows.find((row) => row.label === spec.slice(6).replace(/\\040/g, " "))
-    : spec.startsWith("/dev/")
-    ? rows.find((row) => `/dev/${row.name}` === spec || row.name === spec)
+const decodeFstabValue = (value: string): string =>
+  value.replace(
+    /\\([0-7]{3})/g,
+    (_, octal) => String.fromCharCode(parseInt(octal, 8)),
+  ).replace(
+    /\\x([0-9A-Fa-f]{2})/g,
+    (_, hex) => String.fromCharCode(parseInt(hex, 16)),
+  )
+
+const rowNames = (row: LsblkRow): string[] =>
+  [row.name, `/dev/${row.name}`, row.path].filter(Boolean)
+
+const rowLinks = (row: LsblkRow): string[] => [
+  ...row.links,
+  ...(row.uuid ? [`/dev/disk/by-uuid/${row.uuid}`] : []),
+  ...(row.label ? [`/dev/disk/by-label/${row.label}`] : []),
+  ...(row.partuuid ? [`/dev/disk/by-partuuid/${row.partuuid}`] : []),
+  ...(row.partlabel ? [`/dev/disk/by-partlabel/${row.partlabel}`] : []),
+]
+
+const sourceRowFromLink = (
+  spec: string,
+  rows: LsblkRow[],
+  links: DeviceLink[],
+): LsblkRow | undefined => {
+  const link = links.find((item) => decodeFstabValue(item.path) === spec)
+  if (!link) return undefined
+  return rows.find((row) => rowNames(row).includes(link.target))
+}
+
+const sourceRow = (
+  rawSpec: string,
+  rows: LsblkRow[],
+  links: DeviceLink[] = [],
+): LsblkRow | undefined => {
+  const spec = decodeFstabValue(rawSpec)
+  const value = (prefix: string) =>
+    rawSpec.startsWith(prefix)
+      ? decodeFstabValue(rawSpec.slice(prefix.length))
+      : ""
+  const uuid = value("UUID=") || value("/dev/disk/by-uuid/")
+  if (uuid) return rows.find((row) => row.uuid === uuid)
+  const label = value("LABEL=") || value("/dev/disk/by-label/")
+  if (label) return rows.find((row) => row.label === label)
+  const partuuid = value("PARTUUID=") || value("/dev/disk/by-partuuid/")
+  if (partuuid) return rows.find((row) => row.partuuid === partuuid)
+  const partlabel = value("PARTLABEL=") || value("/dev/disk/by-partlabel/")
+  if (partlabel) return rows.find((row) => row.partlabel === partlabel)
+  if (spec.startsWith("/dev/disk/")) {
+    return rows.find((row) =>
+      rowLinks(row).some((link) => decodeFstabValue(link) === spec)
+    ) ?? sourceRowFromLink(spec, rows, links)
+  }
+  return spec.startsWith("/dev/")
+    ? rows.find((row) => rowNames(row).includes(spec))
     : undefined
+}
 
 const editDistance = (left: string, right: string): number => {
   const previous = [...right].map((_, index) => index + 1)
@@ -361,22 +457,27 @@ const editDistance = (left: string, right: string): number => {
   return previous.at(-1) ?? 0
 }
 
-const nearestUuidRow = (uuid: string, rows: LsblkRow[]): LsblkRow | undefined =>
-  rows.filter((row) => row.uuid).map((row) => ({
+const nearestRow = (
+  value: string,
+  rows: LsblkRow[],
+  key: "uuid" | "partuuid",
+): LsblkRow | undefined =>
+  rows.filter((row) => row[key]).map((row) => ({
     row,
-    distance: editDistance(uuid.toLowerCase(), row.uuid.toLowerCase()),
+    distance: editDistance(value.toLowerCase(), row[key].toLowerCase()),
   })).sort((a, b) => a.distance - b.distance)[0]?.row
 
 const fsMismatches = (
   lines: ParsedLine[],
   rows: LsblkRow[],
+  links: DeviceLink[],
 ): LinkedIssue[] =>
   lines.flatMap((line) => {
     if (line.kind !== "entry" || line.fields.length < 3) return []
     const spec = line.fields[0].text
     const fstype = line.fields[2]
     const expected = fstype.text.toLowerCase()
-    const row = sourceRow(spec, rows)
+    const row = sourceRow(spec, rows, links)
     if (!row || expected === "auto" || !row.fstype) return []
     if (row.fstype.toLowerCase() === expected) return []
     const fstabKey = `fstab:${line.number}:${fstype.start}:${fstype.end}`
@@ -390,26 +491,33 @@ const fsMismatches = (
     }]
   })
 
-const uuidMismatches = (
+const idMismatches = (
   lines: ParsedLine[],
   rows: LsblkRow[],
 ): LinkedIssue[] =>
   lines.flatMap((line) => {
     if (line.kind !== "entry" || line.fields.length < 1) return []
     const spec = line.fields[0]
-    if (!spec.text.startsWith("UUID=")) return []
-    const uuid = spec.text.slice(5)
-    if (rows.some((row) => row.uuid === uuid)) return []
-    const row = nearestUuidRow(uuid, rows)
+    const isUuid = spec.text.startsWith("UUID=")
+    const isPartuuid = spec.text.startsWith("PARTUUID=")
+    if (!isUuid && !isPartuuid) return []
+    const value = spec.text.slice(isUuid ? 5 : 9)
+    const key = isUuid ? "uuid" : "partuuid"
+    const column = isUuid ? "UUID" : "PARTUUID"
+    if (rows.some((row) => row[key] === value)) return []
+    const row = nearestRow(value, rows, key)
     if (!row) return []
     const fstabKey = `fstab:${line.number}:${spec.start}:${spec.end}`
-    const lsblkKey = `lsblk:${row.lineIndex}:UUID:${row.uuidStart}`
+    const start = isUuid ? row.uuidStart : row.partuuidStart
+    const lsblkKey = `lsblk:${row.lineIndex}:${column}:${start}`
     return [{
       id: `${fstabKey}:${lsblkKey}`,
       fstabKey,
       lsblkKey,
       message:
-        `fstab UUID ${uuid} not found in lsblk; did you mean UUID=${row.uuid}?`,
+        `fstab ${column} ${value} not found in lsblk; did you mean ${column}=${
+          row[key]
+        }?`,
     }]
   })
 
@@ -419,21 +527,37 @@ const lsblkMountpoint = (column: string, value: string): string | undefined =>
     ? value
     : undefined
 
+const lsblkSource = (column: string, value: string): string | undefined =>
+  column === "UUID"
+    ? `UUID=${value}`
+    : column === "LABEL"
+    ? `LABEL=${value}`
+    : column === "PARTUUID"
+    ? `PARTUUID=${value}`
+    : column === "PARTLABEL"
+    ? `PARTLABEL=${value}`
+    : column === "PATH" || column === "SYMLINKS" || column === "LINKS"
+    ? value
+    : undefined
+
 const lsblkClass = (
   column: string,
   value: string,
   activeUuid: string | null,
   activeMountpoint: string | null,
+  activeSource: string | null,
   activeKey: string | null,
   key: string,
 ) => {
   const columnKey = column.toLowerCase().replace(/[^a-z0-9]+/g, "-")
   const mountpoint = lsblkMountpoint(column, value)
+  const source = lsblkSource(column, value)
   return [
     "lsblk-token",
     `lsblk-${columnKey}`,
     column === "UUID" && value === activeUuid ||
-      mountpoint && activeMountpoint === mountpoint || activeKey === key
+      mountpoint && activeMountpoint === mountpoint ||
+      source && activeSource === source || activeKey === key
       ? "active"
       : "",
   ].filter(Boolean).join(" ")
@@ -452,6 +576,25 @@ const lsblkColumnHelp = (column: string): string => {
   }
   if (column === "UUID") {
     return "UUID: filesystem UUID; use as UUID=<uuid> in fstab"
+  }
+  if (column === "PARTUUID") {
+    return "PARTUUID: partition UUID; use as PARTUUID=<partuuid> in fstab"
+  }
+  if (column === "PARTLABEL") {
+    return "PARTLABEL: partition label; use as PARTLABEL=<label> in fstab"
+  }
+  if (column === "PATH") {
+    return "PATH: kernel device path; use as /dev/<name> in fstab"
+  }
+  if (column === "SYMLINKS" || column === "LINKS") {
+    return `${column}: /dev/disk/by-* aliases; use stable by-id or by-path entries in fstab`
+  }
+  if (column === "TYPE") return "TYPE: lsblk device kind"
+  if (column === "SIZE") return "SIZE: block device size"
+  if (column === "MODEL") return "MODEL: device model"
+  if (column === "SERIAL") return "SERIAL: device serial"
+  if (column === "WWN") {
+    return "WWN: world wide name; useful for stable by-id links"
   }
   if (column === "FSAVAIL") {
     return "FSAVAIL: free space available to an unprivileged user"
@@ -480,6 +623,21 @@ const lsblkHelp = (column: string, value: string): string => {
   if (column === "UUID") {
     return `filesystem UUID ${value}; fstab source UUID=${value}`
   }
+  if (column === "PARTUUID") {
+    return `partition UUID ${value}; fstab source PARTUUID=${value}`
+  }
+  if (column === "PARTLABEL") {
+    return `partition label ${value}; fstab source PARTLABEL=${value}`
+  }
+  if (column === "PATH") return `device path ${value}; fstab source ${value}`
+  if (column === "SYMLINKS" || column === "LINKS") {
+    return `device aliases ${value}; use /dev/disk/by-id or /dev/disk/by-path in fstab`
+  }
+  if (column === "TYPE") return `device type ${value}`
+  if (column === "SIZE") return `device size ${value}`
+  if (column === "MODEL") return `device model ${value}`
+  if (column === "SERIAL") return `device serial ${value}`
+  if (column === "WWN") return `world wide name ${value}`
   if (column === "FSAVAIL") return `available space ${value}`
   if (column === "FSUSE%") return `used space ${value}`
   if (column === "MOUNTPOINT" || column === "MOUNTPOINTS") {
@@ -522,6 +680,7 @@ const renderLsblkFallback = (
             `block device UUID ${uuid}`,
             uuid,
             undefined,
+            `UUID=${uuid}`,
             key,
           )}
         >
@@ -540,6 +699,7 @@ const renderLsblkLine = (
   uuids: Set<string>,
   activeUuid: string | null,
   activeMountpoint: string | null,
+  activeSource: string | null,
   activeKey: string | null,
   errorKeys: Set<string>,
   showHover: HoverHandler,
@@ -569,6 +729,7 @@ const renderLsblkLine = (
 
     const uuid = column.name === "UUID" && uuids.has(value) ? value : undefined
     const mountpoint = lsblkMountpoint(column.name, value)
+    const source = lsblkSource(column.name, value)
     const key = `lsblk:${lineIndex}:${column.name}:${start}`
     const help = lineIndex === 0
       ? lsblkColumnHelp(column.name)
@@ -582,6 +743,7 @@ const renderLsblkLine = (
             value,
             activeUuid,
             activeMountpoint,
+            activeSource,
             activeKey,
             key,
           )
@@ -590,7 +752,7 @@ const renderLsblkLine = (
         data-key={key}
         data-start={lineOffset + start}
         data-end={lineOffset + end}
-        onMouseMove={showHover(help, uuid, mountpoint, key)}
+        onMouseMove={showHover(help, uuid, mountpoint, source, key)}
       >
         {raw}
       </span>,
@@ -611,18 +773,21 @@ function App() {
   let selectionDrag: SelectionDrag | null = null
   const [text, setText] = createSignal(initial)
   const [lsblkText, setLsblkText] = createSignal(initialLsblk)
+  const [linksText, setLinksText] = createSignal(initialLinks)
   const [theme, setTheme] = createSignal<Theme>(defaultTheme())
   const [hover, setHover] = createSignal<Hover | null>(null)
   const [activeUuid, setActiveUuid] = createSignal<string | null>(null)
   const [activeMountpoint, setActiveMountpoint] = createSignal<string | null>(
     null,
   )
+  const [activeSource, setActiveSource] = createSignal<string | null>(null)
   const [activeKey, setActiveKey] = createSignal<string | null>(null)
   const parsed = createMemo(() => parseFstab(text()))
   const lsblk = createMemo(() => parseLsblk(lsblkText()))
+  const deviceLinks = createMemo(() => parseDeviceLinks(linksText()))
   const diagnostics = createMemo(() => [
     ...parsed().diagnostics,
-    ...verifyFstabWithLsblk(parsed(), lsblk()),
+    ...verifyFstabWithLsblk(parsed(), lsblk(), deviceLinks()),
   ])
   const errors = createMemo(() =>
     diagnostics().filter((item) => item.severity === "error").length
@@ -641,8 +806,8 @@ function App() {
   const columns = createMemo(() => lsblkColumns(lsblkText()))
   const rows = createMemo(() => lsblkRows(lsblkText(), columns()))
   const linkedIssues = createMemo(() => [
-    ...fsMismatches(parsed().lines, rows()),
-    ...uuidMismatches(parsed().lines, rows()),
+    ...fsMismatches(parsed().lines, rows(), deviceLinks()),
+    ...idMismatches(parsed().lines, rows()),
   ])
   const errorKeys = createMemo(() =>
     new Set(linkedIssues().flatMap((item) => [item.fstabKey, item.lsblkKey]))
@@ -677,23 +842,40 @@ function App() {
     linkedIssues()
     text()
     lsblkText()
+    linksText()
     updateErrorLinks()
   })
-  const showHover: HoverHandler = (value, uuid, mountpoint, key) => (event) => {
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
-    setHover({
-      x: Math.max(4, Math.min(rect.left, globalThis.innerWidth - 430)),
-      y: rect.top > 40 ? rect.top - 28 : rect.bottom + 6,
-      text: value,
+  const canConvert = (target: ConversionTarget) =>
+    hasConversionTarget({
+      devices: lsblk().devices,
+      links: deviceLinks(),
+      target,
     })
-    setActiveUuid(uuid ?? null)
-    setActiveMountpoint(mountpoint ?? null)
-    setActiveKey(key ?? null)
-  }
+  const convertSources = (target: ConversionTarget) =>
+    setText(prettifyFstab(convertFstabSources({
+      text: text(),
+      devices: lsblk().devices,
+      links: deviceLinks(),
+      target,
+    })))
+  const showHover: HoverHandler =
+    (value, uuid, mountpoint, source, key) => (event) => {
+      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+      setHover({
+        x: Math.max(4, Math.min(rect.left, globalThis.innerWidth - 430)),
+        y: rect.top > 40 ? rect.top - 28 : rect.bottom + 6,
+        text: value,
+      })
+      setActiveUuid(uuid ?? null)
+      setActiveMountpoint(mountpoint ?? null)
+      setActiveSource(source ?? null)
+      setActiveKey(key ?? null)
+    }
   const hideHover = () => {
     setHover(null)
     setActiveUuid(null)
     setActiveMountpoint(null)
+    setActiveSource(null)
     setActiveKey(null)
   }
   const hideHoverOnBlank = (event: MouseEvent) => {
@@ -759,6 +941,27 @@ function App() {
         <button type="button" onClick={() => setText(prettifyFstab(text()))}>
           prettify
         </button>
+        <button
+          type="button"
+          disabled={!canConvert("by-path")}
+          onClick={() => convertSources("by-path")}
+        >
+          by-path
+        </button>
+        <button
+          type="button"
+          disabled={!canConvert("by-id")}
+          onClick={() => convertSources("by-id")}
+        >
+          by-id
+        </button>
+        <button
+          type="button"
+          disabled={!canConvert("by-uuid")}
+          onClick={() => convertSources("by-uuid")}
+        >
+          by-uuid
+        </button>
         <strong class={errors() ? "bad" : warnings() ? "warn" : "ok"}>
           {status()}
         </strong>
@@ -801,6 +1004,7 @@ function App() {
                   showHover,
                   activeUuid(),
                   activeMountpoint(),
+                  activeSource(),
                   activeKey(),
                   errorKeys(),
                 )}
@@ -848,6 +1052,7 @@ function App() {
                   lsblkUuids(),
                   activeUuid(),
                   activeMountpoint(),
+                  activeSource(),
                   activeKey(),
                   errorKeys(),
                   showHover,
@@ -869,6 +1074,18 @@ function App() {
             }}
           />
         </div>
+      </section>
+
+      <section class="device-links">
+        <label for="device-links">/dev/disk links</label>
+        <textarea
+          id="device-links"
+          aria-label="/dev/disk links"
+          spellcheck={false}
+          value={linksText()}
+          onInput={(event) => setLinksText(event.currentTarget.value)}
+          onScroll={updateErrorLinks}
+        />
       </section>
 
       <Show when={diagnostics().length}>
