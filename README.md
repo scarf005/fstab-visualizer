@@ -16,6 +16,13 @@ Start a dev server:
 $ deno task dev
 ```
 
+Optional device identity input:
+
+```sh
+$ lsblk -f -o NAME,FSTYPE,LABEL,UUID,PARTLABEL,PARTUUID,PATH,MOUNTPOINTS
+$ find /dev/disk -type l -printf '%p -> %l\n'
+```
+
 ## Deploy
 
 Build production assets:
