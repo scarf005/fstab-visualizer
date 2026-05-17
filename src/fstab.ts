@@ -455,6 +455,16 @@ const sourceHint = (value: string): string =>
     ? `block device UUID ${value.slice(5)}`
     : value.startsWith("LABEL=")
     ? `block device label ${decodeFstabEscapes(value.slice(6))}`
+    : value.startsWith("PARTUUID=")
+    ? `partition UUID ${value.slice(9)}`
+    : value.startsWith("PARTLABEL=")
+    ? `partition label ${decodeFstabEscapes(value.slice(10))}`
+    : value.startsWith("/dev/disk/by-path/")
+    ? `stable hardware path ${decodeFstabEscapes(value)}`
+    : value.startsWith("/dev/disk/by-id/")
+    ? `stable device id ${decodeFstabEscapes(value)}`
+    : value.startsWith("/dev/disk/by-")
+    ? `stable disk link ${decodeFstabEscapes(value)}`
     : value.includes(":")
     ? `remote source ${value}`
     : value.startsWith("/")

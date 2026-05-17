@@ -181,6 +181,18 @@ Deno.test("explains source", () => {
     "block device label My Disk",
   )
   assertEquals(
+    explainField(field("spec", "PARTUUID=part-abc")),
+    "partition UUID part-abc",
+  )
+  assertEquals(
+    explainField(field("spec", "PARTLABEL=Linux\\040root")),
+    "partition label Linux root",
+  )
+  assertEquals(
+    explainField(field("spec", "/dev/disk/by-path/pci-0000:00:04.0-part1")),
+    "stable hardware path /dev/disk/by-path/pci-0000:00:04.0-part1",
+  )
+  assertEquals(
     explainField(field("spec", "server:/export")),
     "remote source server:/export",
   )
