@@ -1,5 +1,4 @@
-/// <reference lib="deno.ns" />
-
+import { test } from "vite-plus/test"
 import { convertFstabSources, hasConversionTarget } from "./convert.ts"
 import { parseDeviceLinks } from "./device-links.ts"
 import { parseLsblk } from "./lsblk.ts"
@@ -21,7 +20,7 @@ const links = parseDeviceLinks(
     "/dev/disk/by-id/scsi-home -> ../../sda2",
 )
 
-Deno.test("detects available conversion targets", () => {
+test("detects available conversion targets", () => {
   assertEquals(
     hasConversionTarget({ devices: lsblk.devices, links, target: "by-path" }),
     true,
@@ -48,7 +47,7 @@ Deno.test("detects available conversion targets", () => {
   )
 })
 
-Deno.test("converts fstab sources to by-path", () => {
+test("converts fstab sources to by-path", () => {
   assertEquals(
     convertFstabSources({
       text: "UUID=abc / ext4 defaults 0 1\nUUID=def /home ext4 defaults 0 2",
@@ -60,11 +59,10 @@ Deno.test("converts fstab sources to by-path", () => {
   )
 })
 
-Deno.test("converts fstab sources to by-id", () => {
+test("converts fstab sources to by-id", () => {
   assertEquals(
     convertFstabSources({
-      text:
-        "/dev/disk/by-path/pci-root / ext4 defaults 0 1\nUUID=def /home ext4 defaults 0 2",
+      text: "/dev/disk/by-path/pci-root / ext4 defaults 0 1\nUUID=def /home ext4 defaults 0 2",
       devices: lsblk.devices,
       links,
       target: "by-id",
@@ -73,11 +71,10 @@ Deno.test("converts fstab sources to by-id", () => {
   )
 })
 
-Deno.test("converts fstab sources to by-uuid", () => {
+test("converts fstab sources to by-uuid", () => {
   assertEquals(
     convertFstabSources({
-      text:
-        "/dev/disk/by-path/pci-root / ext4 defaults 0 1\ntmpfs /tmp tmpfs defaults 0 0",
+      text: "/dev/disk/by-path/pci-root / ext4 defaults 0 1\ntmpfs /tmp tmpfs defaults 0 0",
       devices: lsblk.devices,
       links,
       target: "by-uuid",

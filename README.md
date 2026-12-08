@@ -8,12 +8,13 @@ URL: <https://scarf005.github.io/fstab-visualizer/>
 
 ## Running
 
-You need to have Deno v2.0.0 or later installed to run this repo.
+Requires Node.js and pnpm.
 
 Start a dev server:
 
 ```sh
-$ deno task dev
+$ pnpm install
+$ pnpm dev
 ```
 
 Optional device identity input:
@@ -28,5 +29,5 @@ $ find /dev/disk -type l -printf '%p -> %l\n'
 Build production assets:
 
 ```sh
-$ deno task build
+$ pnpm build
 ```

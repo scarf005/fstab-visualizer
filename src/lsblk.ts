@@ -85,9 +85,8 @@ const cleanName = (name: string): string =>
   name.trim().replace(/^[^A-Za-z0-9/]+/, "")
 
 const diskEscapes = (value: string): string =>
-  value.replace(
-    /\\x([0-9A-Fa-f]{2})/g,
-    (_, hex) => String.fromCharCode(parseInt(hex, 16)),
+  value.replace(/\\x([0-9A-Fa-f]{2})/g, (_, hex) =>
+    String.fromCharCode(parseInt(hex, 16)),
   )
 
 const sourceText = (value: string): string =>
@@ -142,8 +141,8 @@ const parseTable = (text: string): ParsedLsblk => {
   const devices: LsblkDevice[] = []
   lines.slice(1).forEach((line) => {
     const rawName = cell(line, columns, "NAME")
-    const mountpoint = cell(line, columns, "MOUNTPOINTS") ||
-      cell(line, columns, "MOUNTPOINT")
+    const mountpoint =
+      cell(line, columns, "MOUNTPOINTS") || cell(line, columns, "MOUNTPOINT")
     if (!rawName && mountpoint && devices.at(-1)) {
       devices.at(-1)!.mountpoints.push(mountpoint)
       return
@@ -169,8 +168,10 @@ const parseTable = (text: string): ParsedLsblk => {
 }
 
 const parsePairs = (text: string): ParsedLsblk => ({
-  devices: text.split(/\r?\n/).filter((line) => line.trim() !== "").map(
-    (line) => {
+  devices: text
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== "")
+    .map((line) => {
       const pairs = Object.fromEntries(
         [...line.matchAll(/([A-Z0-9_%]+)="((?:\\"|[^"])*)"/g)].map((match) => [
           match[1],
@@ -191,8 +192,8 @@ const parsePairs = (text: string): ParsedLsblk => ({
           Boolean,
         ),
       }
-    },
-  ).filter((device) => device.name !== ""),
+    })
+    .filter((device) => device.name !== ""),
   diagnostics: [],
 })
 
@@ -212,7 +213,7 @@ const sourceDeviceByLinkTarget = (
   const link = links.find((item) => sourceText(item.path) === spec)
   if (!link) return undefined
   return devices.find((device) =>
-    deviceNames(device).some((name) => sourceText(name) === link.target)
+    deviceNames(device).some((name) => sourceText(name) === link.target),
   )
 }
 
@@ -222,32 +223,37 @@ export const sourceDevice = (
   links: DeviceLink[] = [],
 ): LsblkDevice | undefined => {
   const spec = sourceText(rawSpec)
-  const uuid = sourceValue(rawSpec, "UUID=") ??
-    sourceValue(rawSpec, "/dev/disk/by-uuid/")
+  const uuid =
+    sourceValue(rawSpec, "UUID=") ?? sourceValue(rawSpec, "/dev/disk/by-uuid/")
   if (uuid) return devices.find((device) => device.uuid === uuid)
 
-  const label = sourceValue(rawSpec, "LABEL=") ??
+  const label =
+    sourceValue(rawSpec, "LABEL=") ??
     sourceValue(rawSpec, "/dev/disk/by-label/")
   if (label) return devices.find((device) => device.label === label)
 
-  const partuuid = sourceValue(rawSpec, "PARTUUID=") ??
+  const partuuid =
+    sourceValue(rawSpec, "PARTUUID=") ??
     sourceValue(rawSpec, "/dev/disk/by-partuuid/")
   if (partuuid) return devices.find((device) => device.partuuid === partuuid)
 
-  const partlabel = sourceValue(rawSpec, "PARTLABEL=") ??
+  const partlabel =
+    sourceValue(rawSpec, "PARTLABEL=") ??
     sourceValue(rawSpec, "/dev/disk/by-partlabel/")
   if (partlabel) return devices.find((device) => device.partlabel === partlabel)
 
   if (spec.startsWith("/dev/disk/")) {
-    return devices.find((device) =>
-      deviceLinks(device).some((link) => sourceText(link) === spec)
-    ) ?? sourceDeviceByLinkTarget(spec, devices, links)
+    return (
+      devices.find((device) =>
+        deviceLinks(device).some((link) => sourceText(link) === spec),
+      ) ?? sourceDeviceByLinkTarget(spec, devices, links)
+    )
   }
 
   return spec.startsWith("/dev/")
     ? devices.find((device) =>
-      deviceNames(device).some((name) => sourceText(name) === spec)
-    )
+        deviceNames(device).some((name) => sourceText(name) === spec),
+      )
     : undefined
 }
 
@@ -257,11 +263,13 @@ const editDistance = (left: string, right: string): number => {
   for (const [leftIndex, leftChar] of [...left].entries()) {
     const current = [leftIndex + 1]
     for (const [rightIndex, rightChar] of [...right].entries()) {
-      current.push(Math.min(
-        current[rightIndex] + 1,
-        previous[rightIndex + 1] + 1,
-        previous[rightIndex] + (leftChar === rightChar ? 0 : 1),
-      ))
+      current.push(
+        Math.min(
+          current[rightIndex] + 1,
+          previous[rightIndex + 1] + 1,
+          previous[rightIndex] + (leftChar === rightChar ? 0 : 1),
+        ),
+      )
     }
     previous.splice(0, previous.length, ...current)
   }
@@ -273,10 +281,13 @@ const nearestValue = (
   devices: LsblkDevice[],
   key: "uuid" | "partuuid",
 ): string | undefined =>
-  devices.filter((device) => device[key]).map((device) => ({
-    value: device[key],
-    distance: editDistance(value.toLowerCase(), device[key].toLowerCase()),
-  })).sort((a, b) => a.distance - b.distance)[0]?.value
+  devices
+    .filter((device) => device[key])
+    .map((device) => ({
+      value: device[key],
+      distance: editDistance(value.toLowerCase(), device[key].toLowerCase()),
+    }))
+    .sort((a, b) => a.distance - b.distance)[0]?.value
 
 const sourceError = (spec: Field, devices: LsblkDevice[]): string => {
   if (spec.text.startsWith("UUID=")) {
@@ -294,9 +305,9 @@ const sourceError = (spec: Field, devices: LsblkDevice[]): string => {
       : `fstab PARTUUID ${partuuid} not found in lsblk; add PARTUUID to lsblk columns`
   }
   if (spec.text.startsWith("PARTLABEL=")) {
-    return `fstab PARTLABEL ${
-      decodeFstabEscapes(spec.text.slice(10))
-    } not found in lsblk; add PARTLABEL to lsblk columns`
+    return `fstab PARTLABEL ${decodeFstabEscapes(
+      spec.text.slice(10),
+    )} not found in lsblk; add PARTLABEL to lsblk columns`
   }
   if (spec.text.startsWith("/dev/disk/by-")) {
     return `fstab source ${spec.text} not found in lsblk; add matching /dev/disk/by-* links`
@@ -305,8 +316,9 @@ const sourceError = (spec: Field, devices: LsblkDevice[]): string => {
 }
 
 const canSkipSource = (spec: string, type: string): boolean =>
-  spec === "none" || spec === "tmpfs" ||
-  spec.includes(":") && !spec.startsWith("/dev/") ||
+  spec === "none" ||
+  spec === "tmpfs" ||
+  (spec.includes(":") && !spec.startsWith("/dev/")) ||
   pseudoTypes.has(type) ||
   remoteTypes.has(type)
 
@@ -341,7 +353,8 @@ export const verifyFstabWithLsblk = (
     if (!device) return
 
     if (
-      expectedType !== "auto" && device.fstype &&
+      expectedType !== "auto" &&
+      device.fstype &&
       device.fstype.toLowerCase() !== expectedType
     ) {
       diagnostics.push(
@@ -356,7 +369,8 @@ export const verifyFstabWithLsblk = (
 
     const mountpoints = device.mountpoints.filter((item) => item !== "[SWAP]")
     if (
-      mountpoints.length && mount.text !== "none" &&
+      mountpoints.length &&
+      mount.text !== "none" &&
       !mountpoints.includes(mount.text)
     ) {
       diagnostics.push(
@@ -364,9 +378,9 @@ export const verifyFstabWithLsblk = (
           line.number,
           mount,
           "warn",
-          `fstab mount ${mount.text} not in lsblk (${
-            mountpoints.join(",")
-          }); set fstab mountpoint to an lsblk path or mount the device there`,
+          `fstab mount ${mount.text} not in lsblk (${mountpoints.join(
+            ",",
+          )}); set fstab mountpoint to an lsblk path or mount the device there`,
         ),
       )
     }

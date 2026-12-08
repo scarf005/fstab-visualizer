@@ -1,9 +1,8 @@
-/// <reference lib="deno.ns" />
-
-import { chromium } from "npm:playwright@^1.56.1"
+import { mkdir, writeFile } from "node:fs/promises"
+import { chromium } from "playwright"
 
 const [target = "http://127.0.0.1:4173/", output = "dist/thumbnail.webp"] =
-  Deno.args
+  process.argv.slice(2)
 
 const encodeBase64 = (bytes: Uint8Array): string => {
   let binary = ""
@@ -30,7 +29,7 @@ const waitFor = async (url: string) => {
 }
 
 await waitFor(target)
-await Deno.mkdir(output.includes("/") ? output.replace(/\/[^/]+$/, "") : ".", {
+await mkdir(output.includes("/") ? output.replace(/\/[^/]+$/, "") : ".", {
   recursive: true,
 })
 
@@ -50,12 +49,11 @@ try {
     canvas.width = image.naturalWidth
     canvas.height = image.naturalHeight
     canvas.getContext("2d")!.drawImage(image, 0, 0)
-    return canvas.toDataURL("image/webp", 0.86).replace(
-      /^data:image\/webp;base64,/,
-      "",
-    )
+    return canvas
+      .toDataURL("image/webp", 0.86)
+      .replace(/^data:image\/webp;base64,/, "")
   }, encodeBase64(png))
-  await Deno.writeFile(output, decodeBase64(webp))
+  await writeFile(output, decodeBase64(webp))
 } finally {
   await browser.close()
 }

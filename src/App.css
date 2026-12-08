@@ -4,11 +4,7 @@
 
 main {
   --mono:
-    "Sarasa Mono K Nerd Font",
-    ui-monospace,
-    SFMono-Regular,
-    Consolas,
-    monospace;
+    "Sarasa Mono K Nerd Font", ui-monospace, SFMono-Regular, Consolas, monospace;
   --bg: #0b0b0b;
   --fg: #ddd;
   --panel: #111;

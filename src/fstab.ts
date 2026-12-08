@@ -235,11 +235,13 @@ const editDistance = (left: string, right: string): number => {
   for (const [leftIndex, leftChar] of [...left].entries()) {
     const current = [leftIndex + 1]
     for (const [rightIndex, rightChar] of [...right].entries()) {
-      current.push(Math.min(
-        current[rightIndex] + 1,
-        previous[rightIndex + 1] + 1,
-        previous[rightIndex] + (leftChar === rightChar ? 0 : 1),
-      ))
+      current.push(
+        Math.min(
+          current[rightIndex] + 1,
+          previous[rightIndex + 1] + 1,
+          previous[rightIndex] + (leftChar === rightChar ? 0 : 1),
+        ),
+      )
     }
     previous.splice(0, previous.length, ...current)
   }
@@ -247,10 +249,12 @@ const editDistance = (left: string, right: string): number => {
 }
 
 const fsTypeSuggestion = (type: string): string | undefined => {
-  const nearest = [...knownFsTypes].map((known) => ({
-    known,
-    distance: editDistance(type.toLowerCase(), known.toLowerCase()),
-  })).sort((a, b) => a.distance - b.distance)[0]
+  const nearest = [...knownFsTypes]
+    .map((known) => ({
+      known,
+      distance: editDistance(type.toLowerCase(), known.toLowerCase()),
+    }))
+    .sort((a, b) => a.distance - b.distance)[0]
   return nearest && nearest.distance <= 2 ? nearest.known : undefined
 }
 
@@ -280,7 +284,7 @@ const validateFields = (
   extra.forEach((field) =>
     diagnostics.push(
       diagnostic(line, field.start + 1, "error", `extra field: ${field.text}`),
-    )
+    ),
   )
 
   if (fields.length < 6) return diagnostics
@@ -320,8 +324,8 @@ const validateFields = (
   }
 
   const optionList = options.split(",").filter(Boolean)
-  const duplicate = optionList.find((option, index) =>
-    optionList.indexOf(option) !== index
+  const duplicate = optionList.find(
+    (option, index) => optionList.indexOf(option) !== index,
   )
   if (duplicate) {
     diagnostics.push(
@@ -389,11 +393,12 @@ const parseLine = (raw: string, number: number): ParsedLine => {
   }
 
   const commentIndex = parsed.value.tokens.findIndex((token) =>
-    token.text.startsWith("#")
+    token.text.startsWith("#"),
   )
-  const tokens = commentIndex === -1
-    ? parsed.value.tokens
-    : parsed.value.tokens.slice(0, commentIndex)
+  const tokens =
+    commentIndex === -1
+      ? parsed.value.tokens
+      : parsed.value.tokens.slice(0, commentIndex)
   const fields = tokens.slice(0, 6).map((token, tokenIndex): Field => ({
     ...token,
     name: fieldNames[tokenIndex],
@@ -408,9 +413,9 @@ const parseLine = (raw: string, number: number): ParsedLine => {
 }
 
 export const parseFstab = (text: string): ParsedFstab => {
-  const lines = text.split(/\r?\n/).map((raw, index) =>
-    parseLine(raw, index + 1)
-  )
+  const lines = text
+    .split(/\r?\n/)
+    .map((raw, index) => parseLine(raw, index + 1))
   return { lines, diagnostics: lines.flatMap((line) => line.diagnostics) }
 }
 
@@ -422,107 +427,107 @@ export const prettifyFstab = (text: string): string => {
       ...parsed.lines.flatMap((line) =>
         line.kind === "entry" && line.fields[index]
           ? [line.fields[index].text.length]
-          : []
+          : [],
       ),
-    )
+    ),
   )
 
-  return parsed.lines.map((line) => {
-    if (line.kind !== "entry") return line.raw
-    const main = line.fields.map((field, index) =>
-      field.text.padEnd(widths[index])
-    ).join(" ").trimEnd()
-    const body = [
-      ...(main ? [main] : []),
-      ...line.extra.map((field) => field.text),
-    ]
-      .join(" ")
-    const comment = line.raw.slice(line.fields.at(-1)?.end ?? 0).match(
-      /^\s+#.*$/,
-    )
-    return comment ? `${body} ${comment[0].trimStart()}` : body
-  }).join("\n")
+  return parsed.lines
+    .map((line) => {
+      if (line.kind !== "entry") return line.raw
+      const main = line.fields
+        .map((field, index) => field.text.padEnd(widths[index]))
+        .join(" ")
+        .trimEnd()
+      const body = [
+        ...(main ? [main] : []),
+        ...line.extra.map((field) => field.text),
+      ].join(" ")
+      const comment = line.raw
+        .slice(line.fields.at(-1)?.end ?? 0)
+        .match(/^\s+#.*$/)
+      return comment ? `${body} ${comment[0].trimStart()}` : body
+    })
+    .join("\n")
 }
 
 export const decodeFstabEscapes = (value: string): string =>
-  value.replace(
-    /\\([0-7]{3})/g,
-    (_, octal) => String.fromCharCode(parseInt(octal, 8)),
+  value.replace(/\\([0-7]{3})/g, (_, octal) =>
+    String.fromCharCode(parseInt(octal, 8)),
   )
 
 const sourceHint = (value: string): string =>
   value.startsWith("UUID=")
     ? `block device UUID ${value.slice(5)}`
     : value.startsWith("LABEL=")
-    ? `block device label ${decodeFstabEscapes(value.slice(6))}`
-    : value.startsWith("PARTUUID=")
-    ? `partition UUID ${value.slice(9)}`
-    : value.startsWith("PARTLABEL=")
-    ? `partition label ${decodeFstabEscapes(value.slice(10))}`
-    : value.startsWith("/dev/disk/by-path/")
-    ? `stable hardware path ${decodeFstabEscapes(value)}`
-    : value.startsWith("/dev/disk/by-id/")
-    ? `stable device id ${decodeFstabEscapes(value)}`
-    : value.startsWith("/dev/disk/by-")
-    ? `stable disk link ${decodeFstabEscapes(value)}`
-    : value.includes(":")
-    ? `remote source ${value}`
-    : value.startsWith("/")
-    ? `block device/path ${decodeFstabEscapes(value)}`
-    : decodeFstabEscapes(value)
+      ? `block device label ${decodeFstabEscapes(value.slice(6))}`
+      : value.startsWith("PARTUUID=")
+        ? `partition UUID ${value.slice(9)}`
+        : value.startsWith("PARTLABEL=")
+          ? `partition label ${decodeFstabEscapes(value.slice(10))}`
+          : value.startsWith("/dev/disk/by-path/")
+            ? `stable hardware path ${decodeFstabEscapes(value)}`
+            : value.startsWith("/dev/disk/by-id/")
+              ? `stable device id ${decodeFstabEscapes(value)}`
+              : value.startsWith("/dev/disk/by-")
+                ? `stable disk link ${decodeFstabEscapes(value)}`
+                : value.includes(":")
+                  ? `remote source ${value}`
+                  : value.startsWith("/")
+                    ? `block device/path ${decodeFstabEscapes(value)}`
+                    : decodeFstabEscapes(value)
 
 const optionValueHelp = (key: string, value: string): string | undefined =>
   key === "pri"
     ? `swap priority ${value}; higher used first`
     : key === "uid"
-    ? `owner user id ${value}`
-    : key === "gid"
-    ? `owner group id ${value}`
-    : key === "umask"
-    ? `permission mask ${value}`
-    : key === "mode"
-    ? `permission mode ${value}`
-    : key === "dmask"
-    ? `directory permission mask ${value}`
-    : key === "fmask"
-    ? `file permission mask ${value}`
-    : key === "subvol"
-    ? `Btrfs subvolume ${value}`
-    : key === "subvolid"
-    ? `Btrfs subvolume id ${value}`
-    : key === "size"
-    ? `size limit ${value}`
-    : key === "x_systemd_device_timeout"
-    ? `systemd waits ${value} for device`
-    : key === "x_systemd_idle_timeout"
-    ? `systemd unmounts automount after ${value} idle`
-    : key === "x_systemd_mount_timeout"
-    ? `systemd waits ${value} for mount`
-    : optionHelp[key]
-    ? `${optionHelp[key]}: ${value}`
-    : undefined
+      ? `owner user id ${value}`
+      : key === "gid"
+        ? `owner group id ${value}`
+        : key === "umask"
+          ? `permission mask ${value}`
+          : key === "mode"
+            ? `permission mode ${value}`
+            : key === "dmask"
+              ? `directory permission mask ${value}`
+              : key === "fmask"
+                ? `file permission mask ${value}`
+                : key === "subvol"
+                  ? `Btrfs subvolume ${value}`
+                  : key === "subvolid"
+                    ? `Btrfs subvolume id ${value}`
+                    : key === "size"
+                      ? `size limit ${value}`
+                      : key === "x_systemd_device_timeout"
+                        ? `systemd waits ${value} for device`
+                        : key === "x_systemd_idle_timeout"
+                          ? `systemd unmounts automount after ${value} idle`
+                          : key === "x_systemd_mount_timeout"
+                            ? `systemd waits ${value} for mount`
+                            : optionHelp[key]
+                              ? `${optionHelp[key]}: ${value}`
+                              : undefined
 
 const explainOption = (option: string): string => {
   const [rawKey, value] = option.split(/=(.*)/s)
   const key = optionKey(rawKey)
-  const valueHelp = value === undefined
-    ? undefined
-    : optionValueHelp(key, value)
+  const valueHelp =
+    value === undefined ? undefined : optionValueHelp(key, value)
   return valueHelp
     ? `${option}: ${valueHelp}`
     : optionHelp[key]
-    ? `${option}: ${optionHelp[key]}`
-    : value === undefined
-    ? `${option}: mount option`
-    : `${option}: mount option ${rawKey}=${value}`
+      ? `${option}: ${optionHelp[key]}`
+      : value === undefined
+        ? `${option}: mount option`
+        : `${option}: mount option ${rawKey}=${value}`
 }
 
 export const explainField = (field: Field): string => {
   if (field.name === "spec") return sourceHint(field.text)
   if (field.name === "file") {
-    return `mount point ${
-      decodeFstabEscapes(field.text)
-    }; filesystem appears here`
+    return `mount point ${decodeFstabEscapes(
+      field.text,
+    )}; filesystem appears here`
   }
   if (field.name === "vfstype") {
     return typeHelp[field.text]
@@ -538,8 +543,8 @@ export const explainField = (field: Field): string => {
     return field.text === "0"
       ? "fsck 0: skip boot check"
       : field.text === "1"
-      ? "fsck 1: check first, usually root"
-      : "fsck 2: check after root"
+        ? "fsck 1: check first, usually root"
+        : "fsck 2: check after root"
   }
 
   const parts = field.text.split(",").filter(Boolean)

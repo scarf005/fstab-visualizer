@@ -19,15 +19,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: denoland/setup-deno@v2
-        with: { deno-version: v2.x }
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with: { node-version: "24", cache: true }
       - id: pages
         uses: actions/configure-pages@v5
-      - run: deno task build
+      - run: vp check
+      - run: vp test run
+      - run: vp run build
         env: { VITE_SITE_URL: "${{ steps.pages.outputs.base_url }}/" }
-      - run: deno run -A npm:playwright@^1.56.1 install --with-deps chromium
-      - run: deno task preview --host 127.0.0.1 > /tmp/fstab-preview.log 2>&1 &
-      - run: deno task og:screenshot http://127.0.0.1:4173/ dist/thumbnail.webp
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: vp preview --host 127.0.0.1 > /tmp/fstab-preview.log 2>&1 &
+      - run: vp run og:screenshot http://127.0.0.1:4173/ dist/thumbnail.webp
       - uses: actions/upload-pages-artifact@v3
         with: { path: dist }
 
