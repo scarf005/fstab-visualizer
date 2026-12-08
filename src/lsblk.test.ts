@@ -13,8 +13,7 @@ const assertEquals = <T>(actual: T, expected: T) => {
 const messages = (diagnostics: Diagnostic[]) =>
   diagnostics.map((item) => item.message)
 
-const table =
-  `NAME        FSTYPE LABEL UUID                                 MOUNTPOINTS
+const table = `NAME        FSTYPE LABEL UUID                                 MOUNTPOINTS
 sda                                                               
 ├─sda1      vfat   EFI   1111-2222                            /boot
 └─sda2      ext4   root  aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee /
@@ -43,17 +42,19 @@ test("parses lsblk pairs", () => {
   const parsed = parseLsblk(
     'NAME="sda1" FSTYPE="ext4" LABEL="root" UUID="abc" MOUNTPOINTS="/"',
   )
-  assertEquals(parsed.devices, [{
-    name: "sda1",
-    fstype: "ext4",
-    label: "root",
-    uuid: "abc",
-    partlabel: "",
-    partuuid: "",
-    path: "/dev/sda1",
-    links: [],
-    mountpoints: ["/"],
-  }])
+  assertEquals(parsed.devices, [
+    {
+      name: "sda1",
+      fstype: "ext4",
+      label: "root",
+      uuid: "abc",
+      partlabel: "",
+      partuuid: "",
+      path: "/dev/sda1",
+      links: [],
+      mountpoints: ["/"],
+    },
+  ])
 })
 
 test("parses optional identity columns", () => {
@@ -166,7 +167,7 @@ test("verifies /dev/disk aliases", () => {
     "/dev/disk/by-partlabel/Linux\\040root / ext4 defaults 0 1",
   ]
   cases.forEach((line) =>
-    assertEquals(verifyFstabWithLsblk(parseFstab(line), lsblk), [])
+    assertEquals(verifyFstabWithLsblk(parseFstab(line), lsblk), []),
   )
 })
 
@@ -263,8 +264,6 @@ test("propagates lsblk diagnostics", () => {
   const fstab = parseFstab("UUID=x / ext4 defaults 0 1")
   assertEquals(
     messages(verifyFstabWithLsblk(fstab, parseLsblk("FSTYPE\next4"))),
-    [
-      "lsblk: missing NAME",
-    ],
+    ["lsblk: missing NAME"],
   )
 })

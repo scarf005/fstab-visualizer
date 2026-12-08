@@ -62,8 +62,7 @@ test("converts fstab sources to by-path", () => {
 test("converts fstab sources to by-id", () => {
   assertEquals(
     convertFstabSources({
-      text:
-        "/dev/disk/by-path/pci-root / ext4 defaults 0 1\nUUID=def /home ext4 defaults 0 2",
+      text: "/dev/disk/by-path/pci-root / ext4 defaults 0 1\nUUID=def /home ext4 defaults 0 2",
       devices: lsblk.devices,
       links,
       target: "by-id",
@@ -75,8 +74,7 @@ test("converts fstab sources to by-id", () => {
 test("converts fstab sources to by-uuid", () => {
   assertEquals(
     convertFstabSources({
-      text:
-        "/dev/disk/by-path/pci-root / ext4 defaults 0 1\ntmpfs /tmp tmpfs defaults 0 0",
+      text: "/dev/disk/by-path/pci-root / ext4 defaults 0 1\ntmpfs /tmp tmpfs defaults 0 0",
       devices: lsblk.devices,
       links,
       target: "by-uuid",

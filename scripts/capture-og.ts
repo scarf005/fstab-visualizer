@@ -49,10 +49,9 @@ try {
     canvas.width = image.naturalWidth
     canvas.height = image.naturalHeight
     canvas.getContext("2d")!.drawImage(image, 0, 0)
-    return canvas.toDataURL("image/webp", 0.86).replace(
-      /^data:image\/webp;base64,/,
-      "",
-    )
+    return canvas
+      .toDataURL("image/webp", 0.86)
+      .replace(/^data:image\/webp;base64,/, "")
   }, encodeBase64(png))
   await writeFile(output, decodeBase64(webp))
 } finally {
